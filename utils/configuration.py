@@ -46,10 +46,24 @@ class Conf:
         self.eval_acc = True
  
         # specification for Training
-        self.epochs = 100
+        self.epochs = 2  #esto se debe de cambiar a 100
         self.batch_size = 128
+        # maximum number of validation samples to use (None = use full validation set)
+        self.max_valid_samples = None
         self.lr = 0.1
         self.sparse_init = 1.0
+
+        # adaptive lambda / sparsity control
+        #son valores por defecto, se pueden cambiar en la configuracion
+        #estos valores se necesitan para el scheduler
+        self.target_sparse = 0.8
+        self.alpha = 0.05
+        self.f = 5
+        self.warmup = 0
+        self.cooldown = 0
+        self.zeta = 0.01
+        self.zeta_d = 0.02
+        self.lambda_init = 0.01
         
         # ----------------------------------------
         # set all kwargs

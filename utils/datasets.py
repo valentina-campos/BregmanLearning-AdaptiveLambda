@@ -99,8 +99,21 @@ def train_valid_test_split(conf, train, test, test_batch_size=1000):
     train_count = int(conf.train_split * total_count)
     val_count = total_count - train_count
     if val_count > 0:
-        train, val = torch.utils.data.random_split(train, [train_count, val_count],generator=torch.Generator().manual_seed(42))
-        valid_loader = DataLoader(val, batch_size=128, shuffle=True, pin_memory=False)
+        train, val = torch.utils.data.random_split(train, [train_count, val_count], generator=torch.Generator().manual_seed(42))
+
+        # Optionally cap validation size for fast smoke tests
+        max_vs = getattr(conf, 'max_valid_samples', None)
+        if max_vs is not None and max_vs > 0 and max_vs < val_count:
+            # random_split returned a Subset with .indices; take the first max_vs indices
+            try:
+                new_indices = val.indices[:max_vs]
+                val = torch.utils.data.Subset(val.dataset, new_indices)
+                val_count = max_vs
+            except Exception:
+                # fallback: leave val as-is if attribute not present
+                pass
+
+        valid_loader = DataLoader(val, batch_size=conf.batch_size, shuffle=True, pin_memory=False)
     else:
         valid_loader = None
 

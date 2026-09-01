@@ -215,15 +215,21 @@ class AdaBreg(torch.optim.Optimizer):
     
 class lamda_scheduler:
     '''scheduler for the regularization parameter'''
-    def __init__(self, opt,idx, warmup = 0, increment = 0.05, cooldown=0, target_sparse=1.0, reg_param ="mu"):
+    #aqui añadimos el alpha multiplicativo y la frecuencia de actualizacion
+    def __init__(self, opt,idx, warmup = 0, alpha = 0.05, f = 1, cooldown=0, target_sparse=1.0, reg_param ="mu"):
         self.opt = opt
         self.group = opt.param_groups[idx]
         
         # warm up
         self.warmup = warmup
         
-        # increment
-        self.increment = increment
+        # multiplicative update factor
+        self.alpha = alpha
+        
+        # update frequency
+        self.frequency = f
+        # step counter son las veces que hemos actualizado el parametro de regularizacion
+        self.step = 0 
         
         # cooldown
         self.cooldown_val = cooldown
@@ -245,18 +251,38 @@ class lamda_scheduler:
                 self.cooldown_val -= 1 
             else: # cooldown is over, time to update and reset cooldown
                 self.cooldown_val = self.cooldown
+                self.step += 1
 
-                # discrepancy principle for lamda
-                if sparse > self.target_sparse:
-                    self.group['reg'].mu += self.increment
-                else:
-                    self.group['reg'].mu = max(self.group['reg'].mu - self.increment,0.0)
-                
-                # reset subgradients
-                for p in self.group['params']:   
-                    state = self.opt.state[p]
-                    state['sub_grad'] = self.opt.initialize_sub_grad(p, self.group['reg'],  self.group['delta'])
+                # update only every f steps
+                # esta es la parte condicional de la actualizacion de lamda (como esta en la equation 6)
+                # implementacion de la equation 6 del paper 
+                if self.step % self.frequency == 0:
+                    #get the current value of lamda from the regularizer object
+                    current_lambda = getattr(self.group['reg'], self.reg_param)
+                    #parte del epsilon del paper y el multiplier que es 1 + alpha * |epsilon|
+                    epsilon = self.target_sparse - sparse
+                    multiplier = 1.0 + self.alpha * abs(epsilon)
+
+                    #aplicamos la potencia sgn(epsilon) mediante multiplicacion o division segun el signo de epsilon
+                    #implementamos multiplier ^{1}
+                    if epsilon > 0:
+                        new_lambda = current_lambda * multiplier
+                    #implementamos multiplier ^{-1}
+                    elif epsilon < 0:
+                        new_lambda = current_lambda / multiplier
+                    else:
+                        new_lambda = current_lambda
+
+                    # ensure that lamda is non-negative
+                    new_lambda = max(new_lambda, 0.0)
+                    # set the new value of lamda in the regularizer object
+                    setattr(self.group['reg'], self.reg_param, new_lambda)
+
+                    # reset subgradients after lambda change
+                    for p in self.group['params']:   
+                        state = self.opt.state[p]
+                        state['sub_grad'] = self.opt.initialize_sub_grad(p, self.group['reg'],  self.group['delta'])
                     
         if verbosity > 0:
-            print('Lamda was set to:', self.group['reg'].mu, ', cooldown on:',self.cooldown_val)
+            print('Lamda was set to:', getattr(self.group['reg'], self.reg_param), ', cooldown on:',self.cooldown_val)
     

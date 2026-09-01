@@ -71,6 +71,11 @@ def validation_step(conf, model, opt, validation_loader, verbosity = 1):
     linear_sparse = maf.linear_sparsity(model)
     net_sparse = maf.net_sparsity(model)
     node_sparse = maf.node_sparsity(model)
+
+    # ------------------------------------------------------------------------
+    # Eq. 5: only evaluate/accept a model if it is within the target sparsity tolerance
+    # Esto es exactamente la ecuacion 5 del paper
+    in_tolerance = abs(net_sparse - conf.target_sparse) <= conf.zeta
     
     # ------------------------------------------------------------------------
     # evaluate regularizers of opt and append to history
@@ -88,11 +93,13 @@ def validation_step(conf, model, opt, validation_loader, verbosity = 1):
         print('Linear sparsity:', linear_sparse)
         print('Overall sparsity:', net_sparse)
         print('Node sparsity:', node_sparse)
-        
+        # Anadimos la impresion de la tolerancia de sparsity
+        print('Within target sparsity tolerance:', in_tolerance)
         
         print('Regularization values per group:', reg_vals)
     return {'loss':loss, 'acc':tot_acc, 'conv_sparse':conv_sparse, 'linear_sparse':linear_sparse,
-            'reg_vals':reg_vals,'node_sparse':node_sparse}
+            'reg_vals':reg_vals,'node_sparse':node_sparse,'net_sparse':net_sparse,
+            'in_tolerance':in_tolerance} #aqui tambien añadimos la tolerancia de sparsity a la salida del validation step
 
 
 

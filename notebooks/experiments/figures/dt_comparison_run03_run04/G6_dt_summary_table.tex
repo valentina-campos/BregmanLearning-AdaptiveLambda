@@ -1,0 +1,26 @@
+% Requires \usepackage{booktabs}
+\begin{table}[htbp]
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \caption{TODO: caption.}
+  \label{tab:dt_comparison}
+  % If the table is wider than \textwidth, wrap the tabular in
+  % \resizebox{\textwidth}{!}{ ... }
+  \begin{tabular}{lrrrr}
+    \toprule
+    Metric & LinBreg & LinBreg & AdaBreg & AdaBreg \\
+     & $\Delta$t=1 & $\Delta$t=50 & $\Delta$t=1 & $\Delta$t=50 \\
+    \midrule
+    First step within tolerance & 100 & 1060 & 100 & 960 \\
+    Epochs outside tolerance & 0 & 2 & 0 & 2 \\
+    Final sparsity (\%) & 95.00 & 95.00 & 95.00 & 95.00 \\
+    Final $\lambda$ & 0.1702 & 0.1722 & 0.3713 & 0.3691 \\
+    Final crossings & 55 & 10 & 57 & 17 \\
+    Val acc best-in-tolerance (\%) & 85.88 & 86.56 & 86.56 & 86.68 \\
+    Test acc best-in-tolerance (\%) & 85.30 & 85.23 & 85.77 & 85.88 \\
+    Test acc last epoch (\%) & 85.61 & 85.42 & 85.86 & 85.88 \\
+    Best epoch & 194 & 191 & 189 & 197 \\
+    \bottomrule
+  \end{tabular}
+\end{table}

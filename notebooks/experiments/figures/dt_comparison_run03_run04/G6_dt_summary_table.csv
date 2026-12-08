@@ -1,0 +1,10 @@
+Metric,LinBreg Δt=1,LinBreg Δt=50,AdaBreg Δt=1,AdaBreg Δt=50
+First step within tolerance,100,1060,100,960
+Epochs outside tolerance,0,2,0,2
+Final sparsity (%),95.0,95.0,95.0,95.0
+Final λ,0.1702,0.1722,0.3713,0.3691
+Final crossings,55,10,57,17
+Val acc best-in-tolerance (%),85.88,86.56,86.56,86.68
+Test acc best-in-tolerance (%),85.3,85.23,85.77,85.88
+Test acc last epoch (%),85.61,85.42,85.86,85.88
+Best epoch,194,191,189,197

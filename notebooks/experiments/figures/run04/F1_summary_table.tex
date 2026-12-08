@@ -1,0 +1,21 @@
+% Requires \usepackage{booktabs}
+\begin{table}[htbp]
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \caption{TODO: caption.}
+  \label{tab:summary_run04}
+  % If the table is wider than \textwidth, wrap the tabular in
+  % \resizebox{\textwidth}{!}{ ... }
+  \begin{tabular}{llrrrrrrrcrr}
+    \toprule
+    Optimizer & Model & Epoch & Train acc & Val acc & Test acc & Sparsity & Conv sparsity & Linear sparsity & In & $\lambda$ & Crossings \\
+     &  &  & (\%) & (\%) & (\%) & (\%) & (\%) & (\%) & tolerance &  &  \\
+    \midrule
+    LinBreg $\Delta$t=50 & Best (in tolerance) & 191 & 96.53 & 86.56 & 85.23 & 95.00 & 95.03 & 23.46 & Yes & 0.1722 & 3 \\
+    LinBreg $\Delta$t=50 & Last epoch & 199 & 96.70 & 85.76 & 85.42 & 95.00 & 95.03 & 23.46 & Yes & 0.1722 & 10 \\
+    AdaBreg $\Delta$t=50 & Best (in tolerance) & 197 & 98.52 & 86.68 & 85.88 & 95.00 & 95.02 & 50.41 & Yes & 0.3691 & 15 \\
+    AdaBreg $\Delta$t=50 & Last epoch & 199 & 98.52 & 86.04 & 85.88 & 95.00 & 95.02 & 50.41 & Yes & 0.3691 & 17 \\
+    \bottomrule
+  \end{tabular}
+\end{table}

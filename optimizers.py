@@ -3,11 +3,14 @@ import math
 import regularizers as reg
 
 class LinBreg(torch.optim.Optimizer):
-    def __init__(self,params,lr=1e-3,reg=reg.reg_none(), delta=1.0, momentum=0.0):
+    def __init__(self,params,lr=1e-3,reg=reg.reg_none(), delta=1.0, momentum=0.0, weight_decay=0.0):
         if lr < 0.0:
             raise ValueError("Invalid learning rate")
+
+        if weight_decay < 0.0:
+            raise ValueError("Invalid weight_decay value")
             
-        defaults = dict(lr=lr, reg=reg, delta=delta, momentum=momentum)
+        defaults = dict(lr=lr, reg=reg, delta=delta, momentum=momentum, weight_decay=weight_decay)
         super(LinBreg, self).__init__(params, defaults)
         
     @torch.no_grad()
@@ -18,6 +21,8 @@ class LinBreg(torch.optim.Optimizer):
             reg = group['reg'] 
             step_size = group['lr']
             momentum = group['momentum']
+            weight_decay = group['weight_decay']
+
             for p in group['params']:
                 if p.grad is None:
                     continue
@@ -35,6 +40,11 @@ class LinBreg(torch.optim.Optimizer):
                 # -------------------------------------------------------------
                 # get the current sub gradient
                 sub_grad = state['sub_grad']
+
+                # weight decay (before momentum)
+                if weight_decay != 0.0:
+                    grad = grad.add(p.data, alpha=weight_decay)
+
                 # update on the subgradient
                 if momentum > 0.0: # with momentum
                     mom_buff = state['momentum_buffer']
@@ -128,11 +138,11 @@ class ProxSGD(torch.optim.Optimizer):
                    
 # ------------------------------------------------------------------------------------------------------           
 class AdaBreg(torch.optim.Optimizer):
-    def __init__(self,params,lr=1e-3,reg=reg.reg_none(), delta=1.0, betas=(0.9, 0.999), eps=1e-8):
+    def __init__(self,params,lr=1e-3,reg=reg.reg_none(), delta=1.0, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.0):
         if lr < 0.0:
             raise ValueError("Invalid learning rate")
             
-        defaults = dict(lr=lr, reg=reg, delta=delta, betas=betas, eps=eps)
+        defaults = dict(lr=lr, reg=reg, delta=delta, betas=betas, eps=eps, weight_decay=weight_decay)
         super(AdaBreg, self).__init__(params, defaults)
         
     @torch.no_grad()
@@ -145,6 +155,8 @@ class AdaBreg(torch.optim.Optimizer):
             lr = group['lr']
             beta1, beta2 = group['betas']
             eps = group['eps']
+            weight_decay = group['weight_decay']
+
             for p in group['params']:
                 if p.grad is None:
                     continue
@@ -174,6 +186,7 @@ class AdaBreg(torch.optim.Optimizer):
                 bias_correction2 = 1 - beta2 ** step
 
                 # Decay the first and second moment running average coefficient
+                # momentun calculation
                 exp_avg.mul_(beta1).add_(grad, alpha=1 - beta1)
                 exp_avg_sq.mul_(beta2).addcmul_(grad, grad, value=1 - beta2)
 
@@ -185,7 +198,11 @@ class AdaBreg(torch.optim.Optimizer):
                 
                 # update subgrad
                 sub_grad.addcdiv_(exp_avg, denom, value=-step_size)
-                
+
+                #weight decay (after momentum)
+                if weight_decay != 0:
+                    sub_grad.add_(p.data, alpha=-lr * weight_decay)
+
                 # update step for parameters
                 p.data = reg.prox(delta * sub_grad, delta)
         
@@ -216,9 +233,11 @@ class AdaBreg(torch.optim.Optimizer):
 class lamda_scheduler:
     '''scheduler for the regularization parameter'''
     #aqui añadimos el alpha multiplicativo y la frecuencia de actualizacion
-    def __init__(self, opt,idx, warmup = 0, alpha = 0.05, f = 1, cooldown=0, target_sparse=1.0, reg_param ="mu"):
+    #pusimos el index = none porque no queremos que el scheduler solo actualice un grupo de parametros, sino todos los grupos que tengan regularizacion
+    def __init__(self, opt,idx=None, warmup = 0, alpha = 0.05, f = 1, cooldown=0, target_sparse=1.0, reg_param ="mu", tolerance=0.0):
         self.opt = opt
-        self.group = opt.param_groups[idx]
+        self.idx = idx
+        self.group = opt.param_groups[idx] if idx is not None and 0 <= idx < len(opt.param_groups) else None
         
         # warm up
         self.warmup = warmup
@@ -228,7 +247,7 @@ class lamda_scheduler:
         
         # update frequency
         self.frequency = f
-        # step counter son las veces que hemos actualizado el parametro de regularizacion
+        # step counter es el contador de actualizaciones de lambda
         self.step = 0 
         
         # cooldown
@@ -238,15 +257,35 @@ class lamda_scheduler:
         # target
         self.target_sparse = target_sparse
         self.reg_param = reg_param
+        self.tolerance = tolerance
+
+        #signed gap 
+        self.crossing = 0
+        self.epsilon_prev = None
+
+        #alpha debe estar entre 0 y 1
+        if not 0 < self.alpha < 1:
+            raise ValueError("alpha must be in (0,1)")  
+
+        #solo es una comprobacion no es estrictamente necesario
+        if self.frequency < 1:
+            raise ValueError("frequency must be >= 1")  
+
+    def _regularized_groups(self):
+        #recorremos todos los grupos de parametros del optimizador y devolvemos aquellos que tengan un regularizador y que tengan el atributo reg_param
+        for group in self.opt.param_groups:
+            if 'reg' in group and hasattr(group['reg'], self.reg_param):
+                yield group
          
     def __call__(self, sparse, verbosity = 1):
+    
         # check if we are still in the warm up phase
         if self.warmup > 0:
             self.warmup -= 1
         elif self.warmup == 0:
             self.warmup = -1
         else:
-            # cooldown 
+            # cooldown es un contador que nos dice cuantas iteraciones faltan para poder actualizar lambda de nuevo, si cooldown_val > 0 significa que aun no podemos actualizar lambda, si cooldown_val == 0 significa que ya podemos actualizar lambda
             if self.cooldown_val > 0:
                 self.cooldown_val -= 1 
             else: # cooldown is over, time to update and reset cooldown
@@ -257,32 +296,58 @@ class lamda_scheduler:
                 # esta es la parte condicional de la actualizacion de lamda (como esta en la equation 6)
                 # implementacion de la equation 6 del paper 
                 if self.step % self.frequency == 0:
-                    #get the current value of lamda from the regularizer object
-                    current_lambda = getattr(self.group['reg'], self.reg_param)
-                    #parte del epsilon del paper y el multiplier que es 1 + alpha * |epsilon|
+                    #signed gap implementation
                     epsilon = self.target_sparse - sparse
-                    multiplier = 1.0 + self.alpha * abs(epsilon)
-
-                    #aplicamos la potencia sgn(epsilon) mediante multiplicacion o division segun el signo de epsilon
-                    #implementamos multiplier ^{1}
-                    if epsilon > 0:
-                        new_lambda = current_lambda * multiplier
-                    #implementamos multiplier ^{-1}
-                    elif epsilon < 0:
-                        new_lambda = current_lambda / multiplier
-                    else:
-                        new_lambda = current_lambda
-
-                    # ensure that lamda is non-negative
-                    new_lambda = max(new_lambda, 0.0)
-                    # set the new value of lamda in the regularizer object
-                    setattr(self.group['reg'], self.reg_param, new_lambda)
-
-                    # reset subgradients after lambda change
-                    for p in self.group['params']:   
-                        state = self.opt.state[p]
-                        state['sub_grad'] = self.opt.initialize_sub_grad(p, self.group['reg'],  self.group['delta'])
                     
-        if verbosity > 0:
-            print('Lamda was set to:', getattr(self.group['reg'], self.reg_param), ', cooldown on:',self.cooldown_val)
+                    #detect crossing of the target sparsity
+                    if self.epsilon_prev is not None:
+                        if epsilon * self.epsilon_prev < 0: #como en el alg.1 checa si ambos errores tienen diferente signo entonces aumenta el contador sino se queda igual
+                            self.crossing += 1
+                    
+                    self.epsilon_prev = epsilon
+
+                    # # tolerancia de actualizacion de lambda
+                    # if abs(epsilon) <= self.tolerance:
+                    #     if verbosity > 0:
+                    #         print('Lambda update skipped inside tolerance band:', epsilon)
+                    #     return
+
+                    multiplier = 1.0 + (self.alpha ** self.crossing) * abs(epsilon)
+
+                    #recorre los grupos permitiendo actualizar ambos regularizadores
+                    #obtiene el regularizador y el valor actual de lambda
+                    for group in self._regularized_groups():
+                        reg = group['reg']
+                        current_lambda = getattr(reg, self.reg_param)
+
+                        #aplicamos la potencia sgn(epsilon) mediante multiplicacion o division segun el signo de epsilon
+                        #implementamos multiplier ^{1}
+                        if epsilon > 0:
+                            new_lambda = current_lambda * multiplier
+                        #implementamos multiplier ^{-1}
+                        elif epsilon < 0:
+                            new_lambda = current_lambda / multiplier
+                        else:
+                            new_lambda = current_lambda
+
+                        # ensure that lamda is non-negative
+                        new_lambda = max(new_lambda, 0.0)
+                        # set the new value of lamda in the regularizer object
+                        setattr(reg, self.reg_param, new_lambda)
+
+                        # reset subgradients after lambda change
+                        #aqui lo que modificamos es que ahora reseteamos los subgradientes de todos los parametros del grupo, no solo del parametro idx
+                        # delta = group.get('delta', 1.0) #busca el parametro delta en el grupo
+                        # for p in group['params']:
+                        #     state = self.opt.state.get(p) #obtener el estado del optimizador para el parametro p
+                        #     if state is None:
+                        #         continue
+                        #     if 'sub_grad' in state and hasattr(self.opt, 'initialize_sub_grad'): #checar que se puede reinicializar
+                        #         state['sub_grad'] = self.opt.initialize_sub_grad(p, reg, delta) #reinicializar la subgrad
+
+                    if verbosity > 0:
+                        vals = [getattr(g['reg'], self.reg_param) for g in self._regularized_groups()]
+                        print('Lamda values were set to:', vals, ', cooldown on:',self.cooldown_val)
+                        print('signed gap crossings:', self.crossing)
+                    
     

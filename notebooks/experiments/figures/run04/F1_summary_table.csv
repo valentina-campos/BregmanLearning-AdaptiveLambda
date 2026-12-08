@@ -1,0 +1,5 @@
+Optimizer,Model,Epoch,Train acc (%),Val acc (%),Test acc (%),Sparsity (%),Conv sparsity (%),Linear sparsity (%),In tolerance,λ,Crossings
+LinBreg Δt=50,Best (in tolerance),191,96.53,86.56,85.23,95.0,95.03,23.46,Yes,0.1722,3
+LinBreg Δt=50,Last epoch,199,96.7,85.76,85.42,95.0,95.03,23.46,Yes,0.1722,10
+AdaBreg Δt=50,Best (in tolerance),197,98.52,86.68,85.88,95.0,95.02,50.41,Yes,0.3691,15
+AdaBreg Δt=50,Last epoch,199,98.52,86.04,85.88,95.0,95.02,50.41,Yes,0.3691,17

@@ -199,7 +199,25 @@ def linear_sparsity(model):
             nnz += torch.count_nonzero(a.data).item()
     #
     return nnz/numel
-    
+
+# sparsity for convolutional layers
+# es la sparsity normal sin los kernels    
+def conv_weight_sparsity(model):
+    numel = 0
+    nnz = 0
+
+    for m in model.modules():
+        if isinstance(m, torch.nn.Conv2d):
+            a = m.weight
+            numel += a.numel()
+            nnz += torch.count_nonzero(a).item()
+
+    if numel == 0:
+        return 0.0
+
+    return 1.0 - nnz / numel
+
+
 
 def conv_sparsity(model):
     nnz = 0
